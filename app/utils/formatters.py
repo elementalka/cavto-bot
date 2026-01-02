@@ -1,35 +1,42 @@
-def format_usa_car(car: dict) -> str:
+from app.models.car import Car
+
+def format_usa_car(car: Car) -> str:
+    """Форматує об'єкт Car (USA)"""
     return (
-        "🚗 Автомобіль з США\n\n"
-        f"🚘 Назва: {car.get('title')}\n"
-        f"💰 Ціна в США: ${car.get('price_usa')}\n"
-        f"🇺🇦 Ціна в Україні: ${car.get('price_ua')}\n"
-        f"💵 Вигода: ${car.get('benefit')}\n"
-        f"🛣 Пробіг: {car.get('mileage')} миль\n"
-        f"📅 Рік: {car.get('year')}\n"
-        f"⛽ Паливо: {car.get('fuel')}\n"
-        f"⚙️ Двигун: {car.get('engine')} л\n"
-        f"🔁 Трансмісія: {car.get('transmission')}\n"
-        f"🛞 Привід: {car.get('drive')}\n"
-        f"🛠 Стан: {car.get('condition')}\n"
-        f"⚠️ Пошкодження: {car.get('damage')}\n\n"
-        f"🔗 Деталі: {car.get('details_url')}"
+        "🚗 <b>Автомобіль з США</b>\n\n"
+        f"🚘 <b>Назва:</b> {car.title}\n"
+        f"💰 <b>Ціна в США:</b> ${car.price_usa or 'Уточнюйте'}\n"
+        f"🇺🇦 <b>Ціна в Україні:</b> ${car.price_ua or 'Рахуємо...'}\n"
+        f"💵 <b>Вигода:</b> ${car.profit or '0'}\n"
+        f"🛣 <b>Пробіг:</b> {car.mileage or 'Не вказано'} миль\n"
+        f"📅 <b>Рік:</b> {car.year or 'Не вказано'}\n"
+        f"⛽ <b>Паливо:</b> {car.fuel or 'Не вказано'}\n"
+        f"⚙️ <b>Двигун:</b> {car.engine or '-'}\n"
+        f"🔁 <b>Трансмісія:</b> {car.transmission or '-'}\n"
+        f"🛞 <b>Привід:</b> {car.drive or '-'}\n"
+        # Ці поля ми беремо з extra, бо їх немає в основній моделі dataclass
+        f"🛠 <b>Стан:</b> {car.extra.get('condition', 'Не вказано')}\n"
+        f"⚠️ <b>Пошкодження:</b> {car.extra.get('damage', 'Не вказано')}\n\n"
+        f"🔗 <a href='{car.url}'>Детальніше на сайті</a>"
     )
 
 
-def format_stock_car(car: dict) -> str:
+def format_stock_car(car: Car) -> str:
+    """Форматує об'єкт Car (Stock)"""
     return (
-        "🚘 Авто в наявності\n\n"
-        f"🚗 {car.get('title')}\n"
-        f"💰 Ціна: ${car.get('price')}\n"
-        f"📅 Рік: {car.get('year')}\n"
-        f"🛣 Пробіг: {car.get('mileage')} км\n"
-        f"⛽ Паливо: {car.get('fuel')}\n"
-        f"⚙️ КПП: {car.get('transmission')}\n"
-        f"🎨 Колір: {car.get('color')}\n"
-        f"📍 Місто: {car.get('city')}\n\n"
-        f"🔗 Деталі: {car.get('details_url')}"
+        "🚘 <b>Авто в наявності</b>\n\n"
+        f"🚗 <b>{car.title}</b>\n"
+        f"💰 <b>Ціна:</b> ${car.price_usa or 'Уточнюйте'}\n" # Використовуємо price_usa як основну ціну
+        f"📅 <b>Рік:</b> {car.year or '-'}\n"
+        f"🛣 <b>Пробіг:</b> {car.mileage or '-'} км\n"
+        f"⛽ <b>Паливо:</b> {car.fuel or '-'}\n"
+        f"⚙️ <b>КПП:</b> {car.transmission or '-'}\n"
+        # Ці поля також беремо з extra
+        f"🎨 <b>Колір:</b> {car.extra.get('color', 'Не вказано')}\n"
+        f"📍 <b>Місто:</b> {car.extra.get('city', 'Чернівці')}\n\n"
+        f"🔗 <a href='{car.url}'>Детальніше на сайті</a>"
     )
+
 
 def parse_budget(budget_text: str) -> dict:
     """
@@ -39,18 +46,30 @@ def parse_budget(budget_text: str) -> dict:
         return {"min": None, "max": None, "raw": None}
 
     raw = budget_text
-    text = budget_text.replace("$", "").replace(" ", "")
+    # Чистимо від зайвих символів
+    text = budget_text.replace("$", "").replace(" ", "").strip()
 
-    if text.startswith("До"):
-        max_v = int(text.replace("До", ""))
-        return {"min": None, "max": max_v, "raw": raw}
+    try:
+        if text.startswith("До"):
+            max_v = int(text.replace("До", ""))
+            return {"min": None, "max": max_v, "raw": raw}
 
-    if "–" in text:
-        low, high = text.split("–")
-        return {"min": int(low), "max": int(high), "raw": raw}
+        if "–" in text:
+            parts = text.split("–")
+            if len(parts) == 2:
+                low, high = parts
+                return {"min": int(low), "max": int(high), "raw": raw}
+        
+        # Якщо користувач ввів просто "10000" (без "До")
+        if text.isdigit():
+             return {"min": None, "max": int(text), "raw": raw}
 
-    if text.endswith("+"):
-        min_v = int(text.replace("+", ""))
-        return {"min": min_v, "max": None, "raw": raw}
+        if text.endswith("+"):
+            min_v = int(text.replace("+", ""))
+            return {"min": min_v, "max": None, "raw": raw}
+            
+    except ValueError:
+        # Якщо щось пішло не так при перетворенні в число
+        pass
 
     return {"min": None, "max": None, "raw": raw}

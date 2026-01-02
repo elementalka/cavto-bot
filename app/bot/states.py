@@ -1,14 +1,17 @@
 from aiogram.fsm.state import State, StatesGroup
 
+class LotSelection(StatesGroup):
+    # Флоу для USA ("Під замовлення")
+    waiting_for_budget = State()
+    browsing_lots = State()
+    waiting_for_payment_type = State()  # 👈 Додано для кроку "Власні/Кредит"
 
-class SearchFlow(StatesGroup):
-    choose_flow = State()
-    choose_budget = State()
-    viewing_results = State()
+class StockSelection(StatesGroup):
+    # Флоу для Stock ("В наявності")
+    waiting_for_budget = State()
+    browsing_stock = State()
+    waiting_for_payment_type = State()  # 👈 Додано для кроку "Власні/Кредит"
 
-
-class StockFlow(StatesGroup):
-    choose_budget = State()    
-    has_model = State()        
-    enter_model = State()      
-    viewing_results = State()   
+class ManagerFlow(StatesGroup):
+    # Флоу виклику менеджера
+    waiting_for_phone = State()

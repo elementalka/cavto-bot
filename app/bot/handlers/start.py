@@ -2,46 +2,69 @@ from aiogram import Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery
 
-from app.bot.keyboards.inline import start_cta_kb
+# Імпортуємо клавіатури (ми їх перевіримо на наступному кроці)
 from app.bot.keyboards.main_menu import main_menu_kb
-from app.bot.states import BotFlow
+# Якщо у тебе немає окремого файлу для inline, створимо його або замінимо на navigation
+# Поки залишаю як у тебе, але перевіримо цей імпорт пізніше:
+from app.bot.keyboards.main_menu import start_cta_kb 
+
 from app.config import settings
 
 router = Router()
 
-
 @router.message(F.text == "/start")
 async def start_cmd(message: Message, state: FSMContext) -> None:
+    # Завжди очищуємо стан на старті
     await state.clear()
+    
     caption = (
-        "АВТО ІЗ США З ВИГОДОЮ ДО 40%\n"
+        "<b>АВТО ІЗ США З ВИГОДОЮ ДО 40%</b>\n"
         "від ринкової ціни в Україні\n\n"
-        "Пройдіть тест і отримайте професійну консультацію\n"
-        "з ціною на автомобіль мрії"
+        "Пройдіть тест і отримайте професійну консультацію "
+        "з ціною на автомобіль мрії 👇"
     )
-    await message.answer_photo(
-        photo=str(settings.start_banner_url),
-        caption=caption,
-        reply_markup=start_cta_kb(),
-    )
+    
+    # Використовуємо answer_photo, якщо є банер, або answer, якщо немає
+    try:
+        await message.answer_photo(
+            photo=str(settings.start_banner_url),
+            caption=caption,
+            reply_markup=start_cta_kb(),
+        )
+    except Exception:
+        # Fallback якщо картинка не вантажиться
+        await message.answer(caption, reply_markup=start_cta_kb())
 
 
+# Обробка кнопки "Пройти тест / Підібрати авто"
 @router.callback_query(F.data == "start_selection")
 async def start_selection(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
-    await state.set_state(BotFlow.main_menu)
+    
+    # Відправляємо головне меню
     await callback.message.answer(
         "Вітаємо в чат-боті компанії C AVTO.\nОберіть потрібний розділ 👇",
         reply_markup=main_menu_kb(),
     )
+    # Можна видалити кнопку "Почати", щоб не клікали двічі
     await callback.message.edit_reply_markup(reply_markup=None)
 
 
-@router.message(F.text == "ℹ️ Про нас")
+@router.message(F.text.in_({"ℹ️ Про нас", "Про нас"}))
 async def about(message: Message) -> None:
-    await message.answer("C AVTO — підбір авто з США та авто в наявності. Напишіть, що шукаєте.")
+    text = (
+        "<b>C AVTO</b> — ваш надійний партнер у світі авто.\n\n"
+        "🇺🇸 <b>США:</b> Викуп та доставка «під ключ».\n"
+        "🇺🇦 <b>В наявності:</b> Автомайданчик перевірених авто.\n\n"
+        "📞 Контакти: +380XX-XXX-XX-XX"
+    )
+    await message.answer(text)
 
 
-@router.message(F.text == "⭐ Відгуки")
+@router.message(F.text.in_({"⭐ Відгуки", "Відгуки"}))
 async def reviews(message: Message) -> None:
-    await message.answer("Відгуки: (тут буде посилання/розділ з сайту або збірка).")
+    # Тут можна дати посилання на Instagram або канал
+    await message.answer(
+        "💬 Читайте відгуки наших клієнтів у Instagram Highlights:\n"
+        "https://instagram.com/c_avto_ua"
+    )

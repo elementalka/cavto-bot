@@ -1,9 +1,13 @@
 import requests
+import re
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
+from typing import List
 
+from app.infrastructure.scrapers.base import BaseScraper
+from app.models.car import Car
 
-class CavtoStockScraper:
+class CavtoStockScraper(BaseScraper):
     def __init__(self, base_url: str = "http://c-avto.cars.ua"):
         self.base_url = base_url
         self.session = requests.Session()
@@ -11,119 +15,88 @@ class CavtoStockScraper:
             "User-Agent": "Mozilla/5.0"
         })
 
-    def search(self, budget: str = None, model: str = None, limit: int = 1):
-        """
-        Повертає список авто у форматі dict для format_stock_car
-        """
-        # ⚠️ на першому етапі беремо останні авто з каталогу
-        catalog_url = self.base_url
-        response = self.session.get(catalog_url, timeout=15)
-
-        if response.status_code != 200:
+    def search(self, budget_min: int = None, budget_max: int = None, model: str = None, limit: int = 5) -> List[Car]:
+        try:
+            resp = self.session.get(self.base_url, timeout=10)
+            if resp.status_code != 200:
+                return []
+        except Exception:
             return []
 
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        # 🔹 посилання на авто (формат /kupit-c-avto-... )
-        links = soup.select('a[href^="/kupit-c-avto"]')
-
-        cars = []
-        seen = set()
-
-        for link in links:
-            href = link.get("href")
-            if not href or href in seen:
-                continue
-
-            seen.add(href)
-            car_url = urljoin(self.base_url, href)
-
-            car = self._parse_car_page(car_url)
-            if not car:
-                continue
-
-            # 🔍 фільтр по моделі (якщо задано)
-            if model:
-                if model.lower() not in car["title"].lower():
+        soup = BeautifulSoup(resp.text, "html.parser")
+        cards = soup.select(".ui.car.card")
+        
+        cars_result = []
+        
+        for card in cards:
+            try:
+                # --- Назва ---
+                header_link = card.select_one("div.content a.header")
+                if not header_link:
                     continue
 
-            # 💰 фільтр по бюджету (поки евристично)
-            if budget and not self._match_budget(budget, car.get("price")):
+                title = header_link.get_text(strip=True)
+                href = header_link.get("href")
+                full_link = urljoin(self.base_url, href)
+
+                # --- Ціна ---
+                price_tag = card.select_one(".ui.header.red")
+                price_str = "Уточнюйте"
+                price_int = 0
+
+                if price_tag:
+                    price_str = price_tag.get_text(strip=True)
+                    clean_price = re.sub(r"[^\d]", "", price_str)
+                    if clean_price:
+                        price_int = int(clean_price)
+
+                # --- Фільтрація ---
+                if budget_min and price_int < budget_min:
+                    continue
+                if budget_max and price_int > budget_max:
+                    continue
+                if model and model.lower() not in title.lower():
+                    continue
+
+                # --- Опис (в HTML це один рядок "2016, 112 тыс. км...") ---
+                desc_tag = card.select_one(".description")
+                desc_text = desc_tag.get_text(strip=True) if desc_tag else ""
+                
+                # Спробуємо розбити опис на частини, якщо вийде
+                # Приклад: "2016, 112 тыс. км, Бензин, 2.5 л, Автомат"
+                parts = [p.strip() for p in desc_text.split(',')]
+                year = parts[0] if len(parts) > 0 else None
+                # Інші поля можна спробувати дістати за індексом або регулярками, 
+                # але для надійності поки лишимо в extra або розберемо базово:
+                
+                # --- Фото ---
+                img_tag = card.select_one(".image img")
+                images_list = []
+                if img_tag:
+                    src = img_tag.get("src")
+                    if src:
+                        images_list.append(urljoin(self.base_url, src))
+
+                car_obj = Car(
+                    title=title,
+                    url=full_link,
+                    price_usa=price_str,
+                    year=year,
+                    images=images_list,
+                    # Зберігаємо сирий опис, бо там все в купі
+                    extra={
+                        "source": "stock", 
+                        "description": desc_text,
+                        "price_int": price_int
+                    }
+                )
+
+                cars_result.append(car_obj)
+
+                if len(cars_result) >= limit:
+                    break
+
+            except Exception:
                 continue
 
-            cars.append(car)
-            if len(cars) >= limit:
-                break
-
-        return cars
-
-    def _parse_car_page(self, url: str) -> dict | None:
-        response = self.session.get(url, timeout=15)
-        if response.status_code != 200:
-            return None
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        # 🔹 Назва
-        title_row = soup.select_one("table.ui.table tr td.value")
-        title = title_row.get_text(strip=True) if title_row else "Авто"
-
-        # 🔹 Фото (перше з gallery)
-        image_tag = soup.select_one(".gallery img")
-        image = None
-        if image_tag:
-            image = image_tag.get("src") or image_tag.get("data-src")
-            if image:
-                image = urljoin(self.base_url, image)
-
-        # 🔹 Таблиця характеристик
-        data = {}
-        for row in soup.select("table.ui.table tr"):
-            name = row.select_one("td.name")
-            value = row.select_one("td.value")
-            if name and value:
-                data[name.get_text(strip=True)] = value.get_text(strip=True)
-
-        # 🔹 Ціна ($)
-        price = data.get("Цена")
-        if price:
-            price = price.split("$")[-1].strip()
-
-        return {
-            "title": title,
-            "price": price,
-            "year": data.get("Год выпуска"),
-            "mileage": data.get("Пробег", "").replace("тыс.", "").strip(),
-            "fuel": data.get("Двигатель", ""),
-            "transmission": data.get("Коробка передач"),
-            "color": data.get("Цвет"),
-            "city": data.get("Город"),
-            "details_url": url,
-            "image": image
-        }
-
-    def _match_budget(self, budget_text: str, price_text: str | None) -> bool:
-        """
-        Примітивна перевірка бюджету (тимчасово)
-        """
-        if not price_text:
-            return False
-
-        try:
-            price = int(price_text.replace(" ", ""))
-        except ValueError:
-            return True
-
-        if "До" in budget_text:
-            max_price = int(budget_text.replace("До", "").replace("$", "").replace(" ", ""))
-            return price <= max_price
-
-        if "–" in budget_text:
-            low, high = budget_text.replace("$", "").split("–")
-            return int(low.strip()) <= price <= int(high.strip())
-
-        if "+" in budget_text:
-            min_price = int(budget_text.replace("$", "").replace("+", "").strip())
-            return price >= min_price
-
-        return True
+        return cars_result

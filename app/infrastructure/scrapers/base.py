@@ -1,15 +1,10 @@
 from __future__ import annotations
 from abc import ABC, abstractmethod
-from typing import Iterable
-
+from typing import List, Optional
 from app.models.car import Car
-
 
 class BaseScraper(ABC):
     @abstractmethod
-    async def get_car(self, url: str) -> Car:
-        raise NotImplementedError
-
-    @abstractmethod
-    async def search(self, budget_bucket: str, limit: int = 10) -> Iterable[str]:
+    def search(self, budget_min: int = None, budget_max: int = None, limit: int = 5) -> List[Car]:
+        """Повертає список об'єктів Car"""
         raise NotImplementedError
