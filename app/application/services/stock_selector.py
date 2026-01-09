@@ -7,16 +7,36 @@ from app.models.car import Car
 
 
 class StockSelectorService:
+    """
+    Сервіс підбору авто в наявності (Україна).
+
+    Відповідальність:
+    - прокинути бюджет + модель у scraper
+    - зібрати async-результати
+    - повернути список Car
+    """
+
     def __init__(self, scraper: CavtoStockScraper) -> None:
-        self.scraper = scraper
+        self._scraper = scraper
 
-    async def pick_offers(self, budget_bucket: str, count: int = 3) -> List[Car]:
-        offers: List[Car] = []
+    async def pick_offers(
+        self,
+        *,
+        budget: dict,
+        model: str | None = None,
+        count: int = 10,
+    ) -> List[Car]:
+        cars: List[Car] = []
 
-        async for url in self.scraper.search(budget_bucket=budget_bucket, limit=12):
-            detailed = await self.scraper.get_car(str(url))
-            offers.append(detailed)
-            if len(offers) >= count:
+        async for car in self._scraper.search(
+            budget_min=budget.get("min"),
+            budget_max=budget.get("max"),
+            model=model,
+            limit=count,
+        ):
+            cars.append(car)
+
+            if len(cars) >= count:
                 break
 
-        return offers
+        return cars

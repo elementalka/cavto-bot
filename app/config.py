@@ -16,4 +16,8 @@ class Settings(BaseSettings):
     http_timeout_seconds: int = 15
     http_retries: int = 3
 
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+    redis_db: int = 0
+
 settings = Settings()

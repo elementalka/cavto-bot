@@ -1,67 +1,72 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+import logging
+from datetime import datetime
 
+import gspread
 from google.oauth2.service_account import Credentials
-from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from app.config import settings
-
-SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+from app.application.dto.lead import LeadDTO
 
 
 class GoogleSheetsService:
     def __init__(self) -> None:
-        self._service = None
+        self._sheet = None
 
-    async def append_lead(self, row: list[str]) -> bool:
-        if not settings.google_sheets_id or not settings.google_service_account_file:
-            return False
+    async def append_lead(self, lead: LeadDTO) -> bool:
         try:
-            await asyncio.to_thread(self._append_row, row)
-        except Exception:
+            await asyncio.to_thread(self._append_sync, lead)
+            return True
+        except Exception as e:
+            logging.error(f"❌ Google Sheets error: {e}")
             return False
-        return True
 
-    def _get_service(self):
-        if self._service is not None:
-            return self._service
-        credentials = self._load_credentials()
-        if credentials is None:
-            return None
-        self._service = build("sheets", "v4", credentials=credentials, cache_discovery=False)
-        return self._service
+    # ---------------- private ----------------
 
-    def _load_credentials(self):
-        path = Path(settings.google_service_account_file or "")
-        if not path.exists():
-            return None
-        return Credentials.from_service_account_file(str(path), scopes=SCOPES)
+    def _get_sheet(self):
+        if self._sheet is not None:
+            return self._sheet
 
-    @retry(
-        reraise=True,
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=0.7, min=0.7, max=6),
-        retry=retry_if_exception(_is_retryable_error),
-    )
-    def _append_row(self, row: list[str]) -> None:
-        service = self._get_service()
-        if service is None:
-            raise RuntimeError("Google Sheets credentials unavailable.")
-        service.spreadsheets().values().append(
-            spreadsheetId=settings.google_sheets_id,
-            range=settings.google_sheets_range,
-            valueInputOption="USER_ENTERED",
-            insertDataOption="INSERT_ROWS",
-            body={"values": [row]},
-        ).execute()
+        creds_path = settings.google_sheets_credentials
+        if not creds_path:
+            raise RuntimeError("Google Sheets credentials path is not set")
 
+        scopes = [
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive",
+        ]
 
-def _is_retryable_error(error: Exception) -> bool:
-    if isinstance(error, HttpError):
-        status = error.resp.status
-        return status in {429, 500, 502, 503, 504}
-    return False
+        credentials = Credentials.from_service_account_file(
+            creds_path,
+            scopes=scopes,
+        )
+
+        client = gspread.authorize(credentials)
+        spreadsheet = client.open(settings.google_sheets_name)
+        self._sheet = spreadsheet.worksheet(settings.google_sheets_worksheet)
+
+        logging.info(
+            f"✅ Connected to Google Sheet: "
+            f"{settings.google_sheets_name} / {settings.google_sheets_worksheet}"
+        )
+
+        return self._sheet
+
+    def _append_sync(self, lead: LeadDTO) -> None:
+        sheet = self._get_sheet()
+
+        row = [
+            lead.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            str(lead.user_id),
+            f"@{lead.username}" if lead.username else "",
+            lead.phone or "",
+            lead.flow,
+            lead.budget_raw or "",
+            lead.payment_type or "",
+            lead.car_title or "",
+            lead.car_url or "",
+        ]
+
+        sheet.append_row(row, value_input_option="USER_ENTERED")

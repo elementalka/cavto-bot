@@ -1,8 +1,28 @@
 from urllib.parse import urljoin
-
 from bs4 import BeautifulSoup
 
 from app.models.car import Car
+
+
+FUEL_KEYWORDS = {
+    "бензин": "Бензин",
+    "дизель": "Дизель",
+    "diesel": "Дизель",
+    "hybrid": "Гібрид",
+    "гібрид": "Гібрид",
+    "electric": "Електро",
+    "електро": "Електро",
+}
+
+
+def _extract_fuel_from_engine(engine: str | None) -> str | None:
+    if not engine:
+        return None
+    text = engine.lower()
+    for key, value in FUEL_KEYWORDS.items():
+        if key in text:
+            return value
+    return None
 
 
 def parse_cavto_ua(html: str, url: str) -> Car:
@@ -13,13 +33,26 @@ def parse_cavto_ua(html: str, url: str) -> Car:
 
     images = _collect_images(soup, url)
 
-    data = {}
+    data: dict[str, str] = {}
     data.update(_parse_table_rows(soup.select(".car-data tr")))
     data.update(_parse_table_rows(soup.select("table tr")))
     data.update(_parse_definition_list(soup.select("dl")))
     data.update(_parse_list_items(soup.select("ul li")))
 
-    extra = {}
+    engine = _pick_value(data, {
+        "двигун",
+        "двигатель",
+        "об'єм",
+        "объем",
+        "engine",
+    })
+
+    fuel = (
+        _pick_value(data, {"паливо", "топливо", "fuel"})
+        or _extract_fuel_from_engine(engine)
+    )
+
+    extra: dict[str, str] = {}
     for label, value in data.items():
         if label in {"колір", "цвет", "color"}:
             extra["color"] = value
@@ -30,17 +63,29 @@ def parse_cavto_ua(html: str, url: str) -> Car:
         elif label in {"пошкодження", "повреждения", "damage"}:
             extra["damage"] = value
 
-    price_ua = _pick_value(data, {"ціна", "цена", "price"}) or _text(
-        soup, ".price"
+    price_ua = (
+        _pick_value(data, {"ціна", "цена", "price"})
+        or _text(soup, ".price")
+        or _text(soup, ".car-price")
     )
+
     return Car(
         title=title,
         url=url,
         year=_pick_value(data, {"рік", "год", "рік випуску", "год выпуска", "year"}),
         mileage=_pick_value(data, {"пробіг", "пробег", "mileage"}),
-        fuel=_pick_value(data, {"паливо", "топливо", "fuel"}),
-        engine=_pick_value(data, {"двигун", "двигатель", "об'єм", "объем", "engine"}),
-        transmission=_pick_value(data, {"кпп", "коробка", "тип кпп", "коробка передач", "transmission"}),
+        fuel=fuel,
+        engine=engine,
+        transmission=_pick_value(
+            data,
+            {
+                "кпп",
+                "коробка",
+                "тип кпп",
+                "коробка передач",
+                "transmission",
+            },
+        ),
         drive=_pick_value(data, {"привід", "привод", "тип привода", "drive"}),
         price_ua=price_ua,
         images=images,
@@ -78,8 +123,7 @@ def _parse_table_rows(rows) -> dict[str, str]:
         if not value:
             tds = row.find_all("td")
             if len(tds) >= 2:
-                name = tds[0]
-                value = tds[1]
+                name, value = tds[0], tds[1]
         if name and value:
             data[name.get_text(strip=True).lower()] = value.get_text(strip=True)
     return data

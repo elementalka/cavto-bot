@@ -1,6 +1,39 @@
 from bs4 import BeautifulSoup
-
 from app.models.car import Car
+
+
+FUEL_KEYWORDS = {
+    "бензин": "Бензин",
+    "diesel": "Дизель",
+    "дизель": "Дизель",
+    "gas": "Бензин",
+    "gasoline": "Бензин",
+    "hybrid": "Гібрид",
+    "гібрид": "Гібрид",
+    "electric": "Електро",
+    "електро": "Електро",
+}
+
+
+def _normalize_label(label: str) -> str:
+    return (
+        label.lower()
+        .replace(",", "")
+        .replace(".", "")
+        .replace("миль", "")
+        .replace("л", "")
+        .strip()
+    )
+
+
+def _extract_fuel_from_engine(engine: str | None) -> str | None:
+    if not engine:
+        return None
+    text = engine.lower()
+    for key, value in FUEL_KEYWORDS.items():
+        if key in text:
+            return value
+    return None
 
 
 def parse_cavto_usa(html: str, url: str) -> Car:
@@ -12,28 +45,64 @@ def parse_cavto_usa(html: str, url: str) -> Car:
 
     car.images = _collect_images(soup)
 
-    data = {}
+    data: dict[str, str] = {}
+
     info = soup.select_one(".product_info")
     if info:
         for span in info.find_all("span"):
-            label = span.get_text(" ", strip=True).lower()
+            raw_label = span.get_text(" ", strip=True)
+            label = _normalize_label(raw_label)
             value_el = span.find("strong")
-            if not value_el:
-                continue
-            data[label] = value_el.get_text(strip=True)
+            if value_el:
+                data[label] = value_el.get_text(strip=True)
 
     data.update(_parse_table_rows(soup.select("table tr")))
     data.update(_parse_definition_list(soup.select("dl")))
     data.update(_parse_list_items(soup.select("ul li")))
 
-    car.mileage = _pick_value(data, {"пробіг", "пробег", "mileage"})
-    car.year = _pick_value(data, {"рік", "год", "рік випуску", "год выпуска", "year"})
-    car.fuel = _pick_value(data, {"паливо", "топливо", "fuel"})
-    car.engine = _pick_value(data, {"обсяг", "объем", "двигун", "двигатель", "engine"})
-    car.transmission = _pick_value(
-        data, {"тип кпп", "кпп", "коробка передач", "transmission"}
+    car.mileage = _pick_value(data, {
+        "пробіг",
+        "пробіг миль",
+        "пробег",
+        "mileage",
+    })
+
+    car.year = _pick_value(data, {
+        "рік",
+        "год",
+        "рік випуску",
+        "год выпуска",
+        "year",
+    })
+
+    car.engine = _pick_value(data, {
+        "обсяг",
+        "обсяг л",
+        "объем",
+        "двигун",
+        "двигатель",
+        "engine",
+    })
+
+    car.transmission = _pick_value(data, {
+        "тип кпп",
+        "кпп",
+        "коробка передач",
+        "transmission",
+    })
+
+    car.drive = _pick_value(data, {
+        "привід",
+        "привод",
+        "drive",
+    })
+
+    # 🔥 ГОЛОВНИЙ ФІКС
+    car.fuel = (
+        _pick_value(data, {"паливо", "топливо", "fuel"})
+        or _extract_fuel_from_engine(car.engine)
     )
-    car.drive = _pick_value(data, {"привід", "привод", "drive"})
+
     for label, value in data.items():
         if label in {
             "пробіг",
@@ -63,7 +132,7 @@ def parse_cavto_usa(html: str, url: str) -> Car:
             continue
         if label in {"стан", "состояние", "condition"}:
             car.extra["condition"] = value
-        elif label in {"пошкодження", "повреждения", "damage"}:
+        elif label in {"пошкодження", "ушкодження", "повреждения", "damage"}:
             car.extra["damage"] = value
         else:
             car.extra[label] = value
@@ -71,9 +140,11 @@ def parse_cavto_usa(html: str, url: str) -> Car:
     car.price_usa = _text(soup, ".price_usa") or _pick_value(
         data, {"ціна сша", "цена сша", "price usa", "usa price"}
     )
+
     car.price_ua = _text(soup, ".price_ua") or _pick_value(
         data, {"ціна україна", "цена украина", "price ua", "ua price"}
     )
+
     car.profit = (
         _text(soup, ".car_a strong")
         or _text(soup, ".profit strong")
@@ -103,9 +174,7 @@ def _collect_images(soup: BeautifulSoup) -> list[str]:
     for selector in selectors:
         for el in soup.select(selector):
             src = el.get("href") or el.get("data-src") or el.get("src")
-            if not src:
-                continue
-            if src not in images:
+            if src and src not in images:
                 images.append(src)
     return images
 
@@ -118,8 +187,7 @@ def _parse_table_rows(rows) -> dict[str, str]:
         if not value:
             tds = row.find_all("td")
             if len(tds) >= 2:
-                name = tds[0]
-                value = tds[1]
+                name, value = tds[0], tds[1]
         if name and value:
             data[name.get_text(strip=True).lower()] = value.get_text(strip=True)
     return data
