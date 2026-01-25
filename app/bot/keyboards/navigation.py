@@ -1,3 +1,5 @@
+# app/bot/keyboards/navigation.py
+
 from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
@@ -5,8 +7,9 @@ from aiogram.types import (
     KeyboardButton,
 )
 
-
-# ===== КНОПКА ВИКЛИКУ МЕНЕДЖЕРА =====
+# =========================================================
+# MANAGER
+# =========================================================
 
 def manager_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
@@ -27,35 +30,35 @@ def manager_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-# ===== НАВІГАЦІЯ ПО РЕЗУЛЬТАТАХ =====
+# =========================================================
+# RESULTS — STOCK (UA)
+# =========================================================
 
-def results_keyboard() -> InlineKeyboardMarkup:
+def results_stock_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            # Навігація
             [
-                InlineKeyboardButton(text="⬅️", callback_data="show_prev"),
-                InlineKeyboardButton(text="➡️", callback_data="show_next"),
+                InlineKeyboardButton(
+                    text="⬅️",
+                    callback_data="show_prev",
+                ),
+                InlineKeyboardButton(
+                    text="➡️",
+                    callback_data="show_next",
+                ),
             ],
-            # Основна дія
             [
                 InlineKeyboardButton(
                     text="📞 Це авто мені цікаве",
                     callback_data="contact_manager",
                 )
             ],
-            # Додаткові дії
             [
-                InlineKeyboardButton(
-                    text="🔁 Підібрати ще",
-                    callback_data="refetch",
-                ),
                 InlineKeyboardButton(
                     text="🔍 Змінити модель",
                     callback_data="change_model",
-                ),
+                )
             ],
-            # Вихід
             [
                 InlineKeyboardButton(
                     text="🏠 Головне меню",
@@ -66,7 +69,48 @@ def results_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-# ===== КНОПКА ПОДІЛИТИСЬ КОНТАКТОМ (START GATE) =====
+# =========================================================
+# RESULTS — USA LOTS
+# =========================================================
+
+def results_lots_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="⬅️",
+                    callback_data="show_prev",
+                ),
+                InlineKeyboardButton(
+                    text="➡️",
+                    callback_data="show_next",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📞 Це авто мені цікаве",
+                    callback_data="contact_manager",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔁 Підібрати ще",
+                    callback_data="refetch",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏠 Головне меню",
+                    callback_data="go_menu",
+                )
+            ],
+        ]
+    )
+
+
+# =========================================================
+# START — CONTACT GATE
+# =========================================================
 
 def share_contact_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
@@ -83,7 +127,9 @@ def share_contact_keyboard() -> ReplyKeyboardMarkup:
     )
 
 
-# ===== ВИБІР МОДЕЛІ (STOCK) =====
+# =========================================================
+# STOCK — MODEL CHOICE
+# =========================================================
 
 def model_choice_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(

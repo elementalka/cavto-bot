@@ -5,7 +5,7 @@ from pydantic import BaseModel
 class LeadDTO(BaseModel):
     created_at: datetime
     user_id: int
-    username: str | None
+    username: str | None = None
     phone: str | None = None 
 
     flow: str

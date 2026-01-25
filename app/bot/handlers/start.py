@@ -1,35 +1,40 @@
 # app/bot/handlers/start.py
 from __future__ import annotations
 
-import re
-
 from aiogram import Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery
 
-from app.bot.keyboards.main_menu import main_menu_kb, start_cta_kb
+from app.bootstrap import Container
+from app.bot.keyboards.main_menu import (
+    main_menu_kb,
+    car_selection_country_kb,
+)
 from app.bot.keyboards.navigation import share_contact_keyboard
-from app.bot.states import StartFlow
 from app.config import settings
+from app.utils.phone import normalize_phone
 
 
-def get_router() -> Router:
+def get_router(container: Container) -> Router:
     router = Router()
+    phone_store = container.user_phone_store
 
-    # ---------- /START ----------
+    # =====================================================
+    # /START
+    # =====================================================
 
     @router.message(F.text == "/start")
     async def start_cmd(message: Message, state: FSMContext) -> None:
+        # FSM очищаємо, телефон НЕ чіпаємо (він у Redis)
         await state.clear()
-        await state.set_state(StartFlow.waiting_for_contact)
 
         caption = (
             "<b>Вітаємо в C AVTO 👋</b>\n\n"
             "Ми допомагаємо підібрати та придбати авто:\n"
             "🇺🇸 з США під замовлення\n"
-            "🇺🇦 авто в наявності в Україні\n\n"
-            "📲 Щоб продовжити, поділіться своїм номером телефону.\n"
-            "Це потрібно, щоб менеджер міг швидко звʼязатись з вами."
+            "🇺🇦 авто в наявності в Україні\n"
+            "🇰🇷 авто з Кореї\n\n"
+            "📲 Щоб продовжити — поділіться номером телефону."
         )
 
         try:
@@ -46,82 +51,117 @@ def get_router() -> Router:
                 parse_mode="HTML",
             )
 
-    # ---------- CONTACT REQUIRED ----------
+    # =====================================================
+    # CONTACT GATE (ЄДИНЕ місце збору телефону)
+    # =====================================================
 
-    @router.message(StartFlow.waiting_for_contact, F.contact)
+    @router.message(F.contact)
     async def contact_received(message: Message, state: FSMContext) -> None:
-        phone = _normalize_phone(message.contact.phone_number if message.contact else "")
+        phone = normalize_phone(
+            message.contact.phone_number if message.contact else None
+        )
+
         if not phone:
             await message.answer(
-                "❌ Не вдалося розпізнати номер.\nБудь ласка, скористайтесь кнопкою нижче.",
+                "❌ Не вдалося розпізнати номер.\n"
+                "Скористайтесь кнопкою нижче.",
                 reply_markup=share_contact_keyboard(),
             )
             return
 
-        await state.update_data(phone=phone)
+        # 🔑 зберігаємо телефон у Redis
+        await phone_store.set(message.from_user.id, phone)
+
+        # FSM чистимо — телефон тут більше НЕ живе
         await state.clear()
 
         await message.answer(
             "✅ <b>Дякуємо!</b>\n\n"
-            "Тепер ви можете скористатись усіма можливостями бота 👇",
+            "Оберіть потрібний розділ 👇",
             reply_markup=main_menu_kb(),
             parse_mode="HTML",
         )
 
-    @router.message(StartFlow.waiting_for_contact)
-    async def contact_required_guard(message: Message) -> None:
-        await message.answer(
-            "⚠️ Бот не може продовжувати без вашого номера телефону.\n\n"
-            "Це потрібно для наших менеджерів, щоб швидко звʼязатися з вами у разі потреби.",
-            reply_markup=share_contact_keyboard(),
-        )
-
-    # ---------- CTA BUTTON ----------
+    # =====================================================
+    # CTA (INLINE)
+    # =====================================================
 
     @router.callback_query(F.data == "start_selection")
     async def start_selection(callback: CallbackQuery, state: FSMContext) -> None:
-        data = await state.get_data()
-        if not data.get("phone"):
-            await callback.answer()
+        await callback.answer()
+
+        phone = await phone_store.get(callback.from_user.id)
+        if not phone:
             await callback.message.answer(
-                "⚠️ Спочатку поділіться своїм номером телефону.",
+                "📲 Спочатку поділіться номером телефону.",
                 reply_markup=share_contact_keyboard(),
             )
             return
 
-        await callback.answer()
         await callback.message.answer(
             "Оберіть потрібний розділ 👇",
             reply_markup=main_menu_kb(),
         )
-        await callback.message.edit_reply_markup(reply_markup=None)
 
-    # ---------- INFO ----------
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
 
-    @router.message(F.text.in_({"ℹ️ Про нас", "Про нас"}))
-    async def about(message: Message, state: FSMContext) -> None:
-        data = await state.get_data()
-        if not data.get("phone"):
+    # =====================================================
+    # MAIN MENU — PICK CAR
+    # =====================================================
+
+    @router.message(F.text == "🚗 Підібрати авто")
+    async def pick_car(message: Message, state: FSMContext) -> None:
+        phone = await phone_store.get(message.from_user.id)
+
+        if not phone:
             await message.answer(
-                "📲 Щоб переглянути інформацію, поділіться контактом.",
+                "📲 Для підбору авто поділіться номером телефону.",
                 reply_markup=share_contact_keyboard(),
             )
             return
 
-        text = (
-            "<b>C AVTO</b> — ваш надійний партнер у світі авто.\n\n"
-            "🇺🇸 США — викуп та доставка «під ключ»\n"
-            "🇺🇦 Україна — перевірені авто в наявності\n\n"
-            "📞 Наші менеджери завжди на звʼязку"
+        await state.clear()
+
+        await message.answer(
+            "Оберіть країну для підбору авто 👇",
+            reply_markup=car_selection_country_kb(),
         )
-        await message.answer(text, parse_mode="HTML")
+
+    # =====================================================
+    # INFO
+    # =====================================================
+
+    @router.message(F.text.in_({"ℹ️ Про нас", "Про нас"}))
+    async def about(message: Message, state: FSMContext) -> None:
+        phone = await phone_store.get(message.from_user.id)
+        if not phone:
+            await message.answer(
+                "📲 Для доступу поділіться номером телефону.",
+                reply_markup=share_contact_keyboard(),
+            )
+            return
+
+        await message.answer(
+            "<b>C AVTO</b>\n\n"
+            "🇺🇸 США — авто під замовлення\n"
+            "🇺🇦 Україна — авто в наявності\n"
+            "🇰🇷 Корея — індивідуальний підбір\n"
+            "🇨🇳 Китай — індивідуальний підбір\n\n"
+            "📞 Менеджер допоможе з будь-яким питанням",
+            parse_mode="HTML",
+        )
+
+
 
     @router.message(F.text.in_({"⭐ Відгуки", "Відгуки"}))
     async def reviews(message: Message, state: FSMContext) -> None:
-        data = await state.get_data()
-        if not data.get("phone"):
+        phone = await phone_store.get(message.from_user.id)
+        if not phone:
             await message.answer(
-                "📲 Щоб переглянути відгуки, поділіться контактом.",
+                "📲 Для перегляду відгуків поділіться номером.",
                 reply_markup=share_contact_keyboard(),
             )
             return
@@ -132,12 +172,3 @@ def get_router() -> Router:
         )
 
     return router
-
-
-# ---------- UTILS ----------
-
-def _normalize_phone(value: str) -> str | None:
-    digits = re.sub(r"\D", "", value or "")
-    if not digits or not (10 <= len(digits) <= 15):
-        return None
-    return f"+{digits}"

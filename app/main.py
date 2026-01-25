@@ -1,4 +1,6 @@
 # app/main.py
+from __future__ import annotations
+
 import asyncio
 import logging
 import sys
@@ -29,26 +31,24 @@ async def main() -> None:
     try:
         await dp.start_polling(bot)
     finally:
-        logging.info("🛑 Bot is shutting down...")
-
-        # --- graceful shutdown ---
-        try:
-            await container.lot_service.scraper.http.aclose()
-        except Exception:
-            pass
-
-        try:
-            await container.stock_service.scraper.http.aclose()
-        except Exception:
-            pass
-
-        try:
-            await container.search_cache._redis.close()
-        except Exception:
-            pass
-
+        # Закриваємо ресурси акуратно і незалежно один від одного
         try:
             await bot.session.close()
+        except Exception:
+            pass
+
+        try:
+            await container.http.aclose()
+        except Exception:
+            pass
+
+        try:
+            # redis.asyncio.Redis підтримує aclose(); старі версії можуть не мати
+            close = getattr(container.redis, "aclose", None)
+            if callable(close):
+                await close()
+            else:
+                container.redis.close()
         except Exception:
             pass
 
